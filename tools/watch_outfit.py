@@ -250,6 +250,19 @@ def files(root):
                 yield Path(directory) / name
 
 
+def asset_snapshots(root, **options):
+    # AVM creates and evicts these derived textures/materials during play.
+    # Publishing those writes as mod edits triggers a scene scan per resource.
+    caches = {"surfacecache", "sharedcache", "directcache", "cutouts"}
+
+    def generated(path):
+        parts = path.relative_to(root).parts
+        return (len(parts) >= 3 and parts[0].casefold() == "armorvariantmanager"
+                and parts[1].casefold() == "rise" and parts[2].casefold() in caches)
+
+    return snapshots(root, files, signature, WATCHED_SUFFIXES, ignore=generated, **options)
+
+
 def recovery_files(root, state, current):
     versions = {"mesh": "2109148288", "mdf2": "23", "chain": "48", "user": "2"}
     wanted = state["paths"]
@@ -893,7 +906,7 @@ def watch(game, baseline_root=None, schema=None):
             waiting_worn[mesh] = waiting.get(mesh, old), files_to_retry
 
     platforms = PlatformFiles(root, channel)
-    stream = snapshots(root, files, signature, WATCHED_SUFFIXES, anchor=game, known_link_change=platforms.known_link_change)
+    stream = asset_snapshots(root, anchor=game, known_link_change=platforms.known_link_change)
     current = next(stream)
     sources = EquipmentSources(root, platforms, RisePak(game), current, baseline_root)
     physical_paths.update((logical_path(root, file).lower(), file) for file in current

@@ -15,10 +15,48 @@ from platform_files import PlatformFiles
 from material_layout import IncompatibleMaterial, Material, MaterialValidator, check_layout
 from resource_links import ResourceLinks, consumers, logical_path
 from watch_arm279 import command, replace
-from watch_outfit import GuiReadyNotice, SUFFIXES, files, signature
+from watch_outfit import GuiReadyNotice, SUFFIXES, asset_snapshots, files, signature
 
 
 class FileChangesTest(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "requires Windows directory notifications")
+    def test_avm_cache_churn_is_not_a_mod_edit(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("file_changes.LooseChanges") as changes:
+            root = Path(tmp) / "natives/stm"
+            avm = root / "ArmorVariantManager/RiSe"
+            cached = [avm / folder / "s2_temp/edge_07.tex.28"
+                      for folder in ("SURFACEcache", "SharedCache", "DirectCache", "Cutouts")]
+            ordinary = [avm / "SurfaceCacheExtra/mod.tex.28", root / "player/SurfaceCache/mod.tex.28"]
+            for path in cached + ordinary:
+                path.parent.mkdir(parents=True)
+                path.write_bytes(b"initial")
+            poll = changes.return_value.poll
+            stream = asset_snapshots(root)
+            try:
+                before = next(stream)
+                self.assertEqual(set(before), set(ordinary))
+                cached[0].unlink()
+                created = cached[1].with_name("new.tex.28.stm")
+                created.write_bytes(b"generated")
+                poll.return_value = ({cached[0], created, created.parent}, {created.parent}, False)
+                self.assertIs(stream.send(0), before)
+                # A single notification batch can also contain real mod edits.
+                ordinary[0].write_bytes(b"changed texture")
+                material = cached[2].with_name("new.mdf2.23")
+                material.write_bytes(b"generated")
+                poll.return_value = ({ordinary[0], material}, set(), False)
+                changed = stream.send(0)
+                self.assertEqual(set(changed), set(ordinary))
+                self.assertNotEqual(changed[ordinary[0]], before[ordinary[0]])
+                # Whole-directory replacements and overflow both rescan from disk.
+                ordinary[1].unlink()
+                poll.return_value = ({avm, ordinary[1]}, {avm}, False)
+                self.assertEqual(set(stream.send(0)), {ordinary[0]})
+                poll.return_value = (set(), set(), True)
+                self.assertEqual(set(stream.send(0)), {ordinary[0]})
+            finally:
+                stream.close()
+
     @unittest.skipUnless(os.name == "nt", "requires Windows filesystem metadata")
     def test_unsupported_directory_notifications_use_bounded_metadata_scans(self):
         with tempfile.TemporaryDirectory() as tmp:
