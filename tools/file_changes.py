@@ -229,7 +229,7 @@ def require_closed_writers(paths):
         close(handle)
 
 
-def snapshots(root, files, signature, suffixes, anchor=None, known_link_change=None, ignore=None):
+def snapshots(root, files, signature, suffixes, anchor=None, known_link_change=None):
     root = Path(root)
     anchor = root.parent if anchor is None else Path(anchor)
     notifications = LooseChanges(root, anchor) if os.name == "nt" else None
@@ -249,7 +249,7 @@ def snapshots(root, files, signature, suffixes, anchor=None, known_link_change=N
     def scan(directory):
         entries = {}
         for file in files(directory):
-            if not file.name.lower().endswith(suffixes) or (ignore and ignore(file)):
+            if not file.name.lower().endswith(suffixes):
                 continue
             try:
                 entries[file] = (signature(file), sequence)
@@ -317,9 +317,6 @@ def snapshots(root, files, signature, suffixes, anchor=None, known_link_change=N
                 if refreshed != current:
                     current = refreshed
                 continue
-            if ignore and paths:
-                paths = {p for p in paths if not ignore(p)}
-                structural = structural & paths
             if not paths:
                 continue
             sequence += 1
